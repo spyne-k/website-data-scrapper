@@ -1,0 +1,72 @@
+name: inventory-scrape
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'   # every 30 min (Actions cron is best-effort, often delayed)
+  workflow_dispatch: {}       # manual "Run workflow" button
+
+concurrency:
+  group: inventory-scrape
+  cancel-in-progress: false   # don't kill an in-flight run
+
+jobs:
+  scrape:
+    # For WAF-heavy dealer sites, swap to a self-hosted runner on a real IP:
+    #   runs-on: [self-hosted, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      # Google OAuth
+      GOOGLE_CLIENT_ID:      ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET:  ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REDIRECT_URI:   http://localhost:3000/oauth2callback
+      GOOGLE_REFRESH_TOKEN:  ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      # Sheet + Drive
+      SPREADSHEET_ID:        ${{ secrets.SPREADSHEET_ID }}
+      SHEET_GID:             ${{ secrets.SHEET_GID }}
+      DRIVE_PARENT_FOLDER_ID: ${{ secrets.DRIVE_PARENT_FOLDER_ID }}
+      # Columns (P/Q/R = Status/Detail/Attempts; N & O are already used)
+      URL_COL: L
+      SCRIPT_COL: M
+      STATUS_COL: P
+      DETAIL_COL: Q
+      ATTEMPTS_COL: R
+      VIN_COUNT_COL: ''       # set to N if you want the vehicle count written back
+      FIRST_DATA_ROW: '2'
+      # Runner
+      HEADLESS: 'true'
+      ROW_DELAY_MS: '8000'
+      MAX_ATTEMPTS: '5'
+      PUPPETEER_CACHE_DIR: ${{ github.workspace }}/.cache/puppeteer
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Chrome system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+            libgbm1 libpango-1.0-0 libcairo2 libasound2
+
+      - name: Cache Puppeteer Chrome
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.cache/puppeteer
+          key: puppeteer-chrome-${{ runner.os }}
+
+      - name: Install deps
+        run: npm ci || npm install
+
+      - name: Install Chrome for Puppeteer
+        run: npx puppeteer browsers install chrome
+
+      - name: Run one pass
+        run: node index.js --once

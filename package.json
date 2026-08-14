@@ -1,0 +1,19 @@
+{
+  "name": "inventory-scraper-automation",
+  "version": "1.0.0",
+  "description": "Runs per-dealer console scrapers from a Google Sheet, uploads the CSV to a dated Drive folder, and marks the sheet Done/Failed.",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "auth": "node auth.js",
+    "start": "node index.js",
+    "once": "node index.js --once"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "googleapis": "^140.0.1",
+    "puppeteer": "^23.0.0",
+    "puppeteer-extra": "^3.3.6",
+    "puppeteer-extra-plugin-stealth": "^2.11.2"
+  }
+}
