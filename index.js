@@ -25,6 +25,7 @@ const cfg = {
   STATUS_COL: process.env.STATUS_COL || 'P',
   DETAIL_COL: process.env.DETAIL_COL || 'Q',
   ATTEMPTS_COL: process.env.ATTEMPTS_COL || 'R',
+  DONE_TS_COL: (process.env.DONE_TS_COL || 'S').trim(),
   VIN_COUNT_COL: (process.env.VIN_COUNT_COL || '').trim(),
   FIRST_DATA_ROW: Number(process.env.FIRST_DATA_ROW || 2),
   DRIVE_PARENT_FOLDER_ID: process.env.DRIVE_PARENT_FOLDER_ID,
@@ -68,18 +69,30 @@ async function processPass({ sheets, drive }, title) {
     const row = rows[r] || [];
     const row1 = r + 1; // 1-based sheet row
 
-    const url = cell(row, cfg.URL_COL);
+    let url = cell(row, cfg.URL_COL);
+    if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url; // fix bare domains
     const scriptRef = cell(row, cfg.SCRIPT_COL);
     const status = cell(row, cfg.STATUS_COL);
     const attempts = Number(cell(row, cfg.ATTEMPTS_COL)) || 0;
 
-    if (!url || !scriptRef) continue; // nothing to do
+    // Condition: sirf wahi row chale jiske Script column (M) me data ho.
+    if (!scriptRef) continue; // no script → skip entirely
     if (status.toLowerCase() === 'done') continue; // already ok
     if (
       status.toLowerCase().startsWith('failed') &&
       attempts >= cfg.MAX_ATTEMPTS
     ) {
       continue; // parked after too many tries
+    }
+
+    // Script hai par URL nahi → clearly Failed (taaki dikh jaye)
+    if (!url) {
+      await writeStatus(
+        sheets, cfg.SPREADSHEET_ID, title, cfg, row1,
+        'Failed', `${istStamp()} | URL missing (col ${cfg.URL_COL})`, attempts + 1
+      );
+      console.log(`  ⚠ Row ${row1}: Script hai par URL nahi — skipped`);
+      continue;
     }
 
     // Lazily create the browser + date folder only when we actually work
@@ -131,6 +144,15 @@ async function processPass({ sheets, drive }, title) {
         attempts + 1
       );
       console.log(`  ✅ Done → ${uploaded.name}`);
+
+      // Dedicated "Done Time" column (sirf Done rows pe IST timestamp)
+      if (cfg.DONE_TS_COL) {
+        try {
+          await writeCell(
+            sheets, cfg.SPREADSHEET_ID, title, cfg.DONE_TS_COL, row1, istStamp()
+          );
+        } catch (_) { /* non-fatal */ }
+      }
       processed++;
     } catch (err) {
       const reason = (err && err.message ? err.message : String(err)).slice(0, 480);

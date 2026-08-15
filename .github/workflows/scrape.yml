@@ -2,7 +2,7 @@ name: inventory-scrape
 
 on:
   schedule:
-    - cron: '*/30 * * * *'   # every 30 min (Actions cron is best-effort, often delayed)
+    - cron: '0 */3 * * *'   # every 3 hours (Actions cron is best-effort, often delayed)
   workflow_dispatch: {}       # manual "Run workflow" button
 
 concurrency:
@@ -32,6 +32,7 @@ jobs:
       STATUS_COL: P
       DETAIL_COL: Q
       ATTEMPTS_COL: R
+      DONE_TS_COL: S        # completion timestamp column (Done rows only)
       VIN_COUNT_COL: ''       # set to N if you want the vehicle count written back
       FIRST_DATA_ROW: '2'
       # Runner

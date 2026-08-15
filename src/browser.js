@@ -12,6 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function launchBrowser(cfg) {
   return puppeteer.launch({
     headless: cfg.HEADLESS ? 'new' : false,
+    executablePath: process.env.CHROME_PATH || undefined,
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',

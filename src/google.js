@@ -81,16 +81,57 @@ async function readRows(sheets, spreadsheetId, title) {
   return res.data.values || [];
 }
 
-async function writeStatus(sheets, spreadsheetId, title, cfg, row1, status, detail, attempts) {
-  // row1 is the 1-based sheet row number
-  await sheets.spreadsheets.values.update({
+// Grow the sheet grid so it covers at least colLetter / row1 (no-op if already big enough).
+async function ensureGridForCell(sheets, spreadsheetId, title, colLetter, row1) {
+  const meta = await sheets.spreadsheets.get({
     spreadsheetId,
-    range: `${title}!${cfg.STATUS_COL}${row1}:${cfg.ATTEMPTS_COL}${row1}`,
-    valueInputOption: 'RAW',
+    fields:
+      'sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))',
+  });
+  const s = (meta.data.sheets || []).find((x) => x.properties.title === title);
+  if (!s) return;
+  const gp = s.properties.gridProperties || {};
+  const newCols = Math.max(gp.columnCount || 0, colToIndex(colLetter) + 1);
+  const newRows = Math.max(gp.rowCount || 0, row1);
+  if (newCols === gp.columnCount && newRows === gp.rowCount) return;
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId,
     requestBody: {
-      values: [buildStatusRow(cfg, status, detail, attempts)],
+      requests: [
+        {
+          updateSheetProperties: {
+            properties: {
+              sheetId: s.properties.sheetId,
+              gridProperties: { rowCount: newRows, columnCount: newCols },
+            },
+            fields: 'gridProperties.rowCount,gridProperties.columnCount',
+          },
+        },
+      ],
     },
   });
+}
+
+function isGridLimitErr(e) {
+  return /exceeds grid limits/i.test(e && e.message ? e.message : String(e));
+}
+
+async function writeStatus(sheets, spreadsheetId, title, cfg, row1, status, detail, attempts) {
+  // row1 is the 1-based sheet row number
+  const doWrite = () =>
+    sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `${title}!${cfg.STATUS_COL}${row1}:${cfg.ATTEMPTS_COL}${row1}`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [buildStatusRow(cfg, status, detail, attempts)] },
+    });
+  try {
+    await doWrite();
+  } catch (e) {
+    if (!isGridLimitErr(e)) throw e;
+    await ensureGridForCell(sheets, spreadsheetId, title, cfg.ATTEMPTS_COL, row1);
+    await doWrite();
+  }
 }
 
 // Build the N..P cells respecting the configured column order.
@@ -111,12 +152,20 @@ function buildStatusRow(cfg, status, detail, attempts) {
 }
 
 async function writeCell(sheets, spreadsheetId, title, colLetter, row1, value) {
-  await sheets.spreadsheets.values.update({
-    spreadsheetId,
-    range: `${title}!${colLetter}${row1}`,
-    valueInputOption: 'RAW',
-    requestBody: { values: [[value]] },
-  });
+  const doWrite = () =>
+    sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `${title}!${colLetter}${row1}`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [[value]] },
+    });
+  try {
+    await doWrite();
+  } catch (e) {
+    if (!isGridLimitErr(e)) throw e;
+    await ensureGridForCell(sheets, spreadsheetId, title, colLetter, row1);
+    await doWrite();
+  }
 }
 
 // ── Drive ───────────────────────────────────────────────────────
