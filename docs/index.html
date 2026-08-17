@@ -85,6 +85,14 @@
       <div class="pills" id="pills"></div>
       <input class="search" id="search" placeholder="Filter by enterprise, url, provider…" />
     </div>
+    <div id="extbar" style="display:none;gap:8px;align-items:center;margin:0 0 14px;flex-wrap:wrap">
+      <button class="gbtn primary" id="xFailed">Run failed</button>
+      <button class="gbtn" id="xParked">Run parked</button>
+      <button class="gbtn" id="xAll">Run all</button>
+      <span id="xstatus" style="font-family:var(--mono);color:var(--dim);font-size:12px"></span>
+    </div>
+    <div id="extnote" style="display:none;color:var(--faint);font-size:12px;margin:0 0 14px"></div>
+    <div id="xlog" style="display:none;background:#0d1017;border:1px solid var(--line);border-radius:8px;padding:8px;max-height:220px;overflow:auto;font-family:var(--mono);font-size:11px;line-height:1.6;margin:0 0 14px"></div>
     <table>
       <thead><tr><th>#</th><th>Enterprise</th><th>Provider</th><th>URL</th>
         <th>Status</th><th>Try</th><th>Done time</th><th>Detail</th></tr></thead>
@@ -96,7 +104,7 @@
 
 <script>
 /* ── CONFIG — set these two ─────────────────────────────────── */
-const CLIENT_ID = '713197071795-oc47rhlv7j0tfg07cf2cps0gqvvepo5a.apps.googleusercontent.com';   // Web application client ID
+const CLIENT_ID = 'PUT_YOUR_WEB_OAUTH_CLIENT_ID_HERE';   // Web application client ID
 const SPREADSHEET_ID = '1GGUZPI3-i7aMscZaWqkBrTIh0mPJcRiMZO9favMxOnM';
 const TAB = 'test';
 /* column letters → index */
@@ -104,8 +112,7 @@ const COL = {ent:1, prov:10, url:11, script:12, status:15, detail:16, attempts:1
 const FIRST_DATA_ROW = 2, MAX_ATTEMPTS = 5;
 /* ───────────────────────────────────────────────────────────── */
 
-const STATES=['all','done','failed','processing','parked','blank'];
-const LABEL={all:'All',done:'Done',failed:'Failed',processing:'Processing',parked:'Parked',blank:'New'};
+const STATES=['all','done','failed','processing','parked','blank'];const LABEL={all:'All',done:'Done',failed:'Failed',processing:'Processing',parked:'Parked',blank:'New'};
 let DATA=[], filter='all', q='', token=null, tokenClient=null;
 const $=(s)=>document.querySelector(s);
 
@@ -190,6 +197,51 @@ window.onload=()=>{
   $('#reload').onclick=()=>loadData();
   $('#signout').onclick=()=>{ token=null; DATA=[]; showGate(''); $('#gateMsg').style.display='none'; };
   $('#search').oninput=(e)=>{ q=e.target.value.toLowerCase().trim(); renderRows(); };
+
+  // ── Extension integration (run from board, status refreshes here) ──
+  const EXT_ID='kdehnlfonojinhaicfohnefcdcnjeklk';
+  function ext(msg){return new Promise(r=>{try{if(!chrome||!chrome.runtime||!chrome.runtime.sendMessage){return r(null);}chrome.runtime.sendMessage(EXT_ID,msg,(resp)=>{if(chrome.runtime.lastError)r(null);else r(resp);});}catch(e){r(null);}});}
+  let pollTimer=null;
+  async function detectExt(){
+    const r=await ext({type:'ping'});
+    if(r&&r.ok){ $('#extbar').style.display='flex'; $('#extnote').style.display='none'; }
+    else { $('#extbar').style.display='none'; $('#extnote').style.display='block';
+      $('#extnote').textContent='Install the “Spyne Scrape Runner” extension in this browser to run rows from here.'; }
+  }
+  function renderXlog(logs){
+    const box=$('#xlog');
+    if(!logs||!logs.length){ return; }
+    box.style.display='block';
+    box.innerHTML = logs.slice(-80).map(l=>{
+      const c=l.level==='done'?'var(--done)':l.level==='fail'?'var(--fail)':l.level==='run'?'var(--accent)':l.level==='warn'?'var(--proc)':'var(--dim)';
+      const p=l.level==='done'?'✅ ':l.level==='fail'?'❌ ':l.level==='run'?'▶ ':l.level==='warn'?'⚠ ':'· ';
+      const t=(l.text||'').replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]));
+      return `<div style="color:${c}">${p}${t}</div>`;
+    }).join('');
+    box.scrollTop=box.scrollHeight;
+  }
+  function startExtPoll(){
+    if(pollTimer)clearInterval(pollTimer);
+    pollTimer=setInterval(async()=>{
+      const s=await ext({type:'getState'});
+      if(s&&s.ok){
+        renderXlog(s.logs);
+        $('#xstatus').textContent=s.running?'running…':'idle';
+        if(token) loadData();
+        if(!s.running){ clearInterval(pollTimer); pollTimer=null; if(token) loadData(); }
+      }
+    },2000);
+  }
+  async function runExt(mode){
+    const r=await ext({type:'run',mode});
+    if(!r){ $('#xstatus').textContent='Extension not reachable.'; return; }
+    $('#xlog').style.display='block'; $('#xlog').innerHTML='<div style="color:var(--dim)">· starting '+mode+' run…</div>';
+    $('#xstatus').textContent='started…'; startExtPoll();
+  }
+  $('#xFailed').onclick=()=>runExt('failed');
+  $('#xParked').onclick=()=>runExt('parked');
+  $('#xAll').onclick=()=>runExt('all');
+  detectExt();
 };
 </script>
 </body>
