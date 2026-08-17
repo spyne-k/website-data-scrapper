@@ -1,8 +1,10 @@
 name: inventory-scrape
 
 on:
-  schedule:
-    - cron: '0 */3 * * *'   # every 3 hours (Actions cron is best-effort, often delayed)
+  # Scheduled cron STOPPED — run manually only (extension flow is primary).
+  # To re-enable a 6-hourly run, uncomment the two lines below:
+  # schedule:
+  #   - cron: '0 */6 * * *'
   workflow_dispatch: {}       # manual "Run workflow" button
 
 concurrency:
