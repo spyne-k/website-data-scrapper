@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Scrape Status Board</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  :root{
+    --ink:#12151c;--panel:#1a1f2b;--panel2:#212838;--line:#2c3446;
+    --text:#e7ecf5;--dim:#8892a6;--faint:#5b6577;--accent:#5b8cff;--accent-ink:#0b1220;
+    --done:#37d67a;--fail:#ff5a6a;--proc:#ffb020;--blank:#6b7688;--parked:#b06bff;
+    --mono:"SF Mono",ui-monospace,"Roboto Mono",Menlo,Consolas,monospace;
+    --sans:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ink);color:var(--text);font-family:var(--sans);font-size:14px}
+  a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+  .wrap{max-width:1200px;margin:0 auto;padding:20px 18px 60px}
+  header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+  header h1{font-size:16px;font-weight:650;margin:0}
+  header .tab{font-family:var(--mono);color:var(--dim);font-size:12px}
+  header .spacer{flex:1}
+  header .who{font-family:var(--mono);color:var(--faint);font-size:11px}
+  button.gbtn{border:1px solid var(--line);background:var(--panel);color:var(--text);
+        padding:8px 14px;border-radius:8px;font-size:13px;cursor:pointer}
+  button.gbtn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+  .gate{max-width:460px;margin:80px auto;text-align:center}
+  .gate p{color:var(--dim);line-height:1.7}
+  .counts{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 13px;min-width:88px}
+  .stat .n{font-family:var(--mono);font-size:20px;font-weight:600;line-height:1}
+  .stat .l{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-top:5px}
+  .stat.done .n{color:var(--done)}.stat.failed .n{color:var(--fail)}
+  .stat.processing .n{color:var(--proc)}.stat.blank .n{color:var(--blank)}.stat.parked .n{color:var(--parked)}
+  .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0 14px}
+  .pills{display:flex;gap:6px;flex-wrap:wrap}
+  .pill{background:var(--panel);border:1px solid var(--line);color:var(--dim);
+        padding:6px 12px;border-radius:999px;font-size:12px;cursor:pointer}
+  .pill.on{background:var(--panel2);color:var(--text);border-color:#3b4a63}
+  input.search{flex:1;min-width:180px;background:var(--panel);border:1px solid var(--line);
+        color:var(--text);border-radius:8px;padding:8px 12px;font-size:13px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  thead th{position:sticky;top:0;background:var(--ink);text-align:left;color:var(--dim);
+        font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.06em;
+        padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  tbody td{padding:9px 10px;border-bottom:1px solid #1e2432;vertical-align:top}
+  tbody tr:hover{background:#161b26}
+  td.rownum,td.att{font-family:var(--mono);color:var(--faint)}
+  td.ent{font-weight:550;max-width:200px}
+  td.url a{font-family:var(--mono);font-size:12px;word-break:break-all}
+  td.prov{color:var(--dim);font-size:12px;white-space:nowrap}
+  td.time{font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap}
+  td.detail{color:var(--faint);font-size:11px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;font-family:var(--mono)}
+  .badge.done{background:rgba(55,214,122,.14);color:var(--done)}
+  .badge.failed{background:rgba(255,90,106,.14);color:var(--fail)}
+  .badge.processing{background:rgba(255,176,32,.16);color:var(--proc)}
+  .badge.parked{background:rgba(176,107,255,.16);color:var(--parked)}
+  .badge.blank{background:rgba(107,118,136,.16);color:var(--blank)}
+  .empty{color:var(--faint);text-align:center;padding:48px 0}
+  #app{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="gate" id="gate">
+    <h1 style="font-size:20px">Scrape Status Board</h1>
+    <p>Sign in with the Google account that has access to the sheet. Only people the
+       sheet is shared with can view this board.</p>
+    <button class="gbtn primary" id="signin">Sign in with Google</button>
+    <p id="gateMsg" style="color:var(--fail);display:none"></p>
+  </div>
+
+  <div id="app">
+    <header>
+      <h1>Scrape Status Board</h1><span class="tab" id="tab">—</span>
+      <span class="spacer"></span>
+      <span class="who" id="who"></span>
+      <button class="gbtn" id="reload">Refresh</button>
+      <button class="gbtn" id="signout">Sign out</button>
+    </header>
+    <div class="counts" id="counts"></div>
+    <div class="controls">
+      <div class="pills" id="pills"></div>
+      <input class="search" id="search" placeholder="Filter by enterprise, url, provider…" />
+    </div>
+    <table>
+      <thead><tr><th>#</th><th>Enterprise</th><th>Provider</th><th>URL</th>
+        <th>Status</th><th>Try</th><th>Done time</th><th>Detail</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div class="empty" id="empty" style="display:none">No rows match this filter.</div>
+  </div>
+</div>
+
+<script>
+/* ── CONFIG — set these two ─────────────────────────────────── */
+const CLIENT_ID = '713197071795-oc47rhlv7j0tfg07cf2cps0gqvvepo5a.apps.googleusercontent.com';   // Web application client ID
+const SPREADSHEET_ID = '1GGUZPI3-i7aMscZaWqkBrTIh0mPJcRiMZO9favMxOnM';
+const TAB = 'test';
+/* column letters → index */
+const COL = {ent:1, prov:10, url:11, script:12, status:15, detail:16, attempts:17, done:18};
+const FIRST_DATA_ROW = 2, MAX_ATTEMPTS = 5;
+/* ───────────────────────────────────────────────────────────── */
+
+const STATES=['all','done','failed','processing','parked','blank'];
+const LABEL={all:'All',done:'Done',failed:'Failed',processing:'Processing',parked:'Parked',blank:'New'};
+let DATA=[], filter='all', q='', token=null, tokenClient=null;
+const $=(s)=>document.querySelector(s);
+
+function classify(status,att){
+  const s=(status||'').toLowerCase();
+  if(s==='done')return 'done';
+  if(s==='processing')return 'processing';
+  if(s.startsWith('failed'))return att>=MAX_ATTEMPTS?'parked':'failed';
+  return 'blank';
+}
+function esc(s){return (s||'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));}
+function driveLink(d){const m=(d||'').match(/https:\/\/drive\.google\.com\/\S+/);return m?m[0]:null;}
+const cell=(row,i)=>{const v=row[i];return v===undefined||v===null?'':String(v).trim();};
+
+function toRows(values){
+  const out=[];
+  for(let r=FIRST_DATA_ROW-1;r<values.length;r++){
+    const row=values[r]||[];
+    const ent=cell(row,COL.ent), url=cell(row,COL.url), script=cell(row,COL.script);
+    if(!ent && !url && !script) continue;
+    const att=Number(cell(row,COL.attempts))||0;
+    const status=cell(row,COL.status);
+    out.push({row:r+1,enterprise:ent,provider:cell(row,COL.prov),url,
+      status,state:classify(status,att),attempts:att,
+      detail:cell(row,COL.detail),doneTime:cell(row,COL.done)});
+  }
+  return out;
+}
+function counts(rows){const c={all:rows.length};rows.forEach(r=>c[r.state]=(c[r.state]||0)+1);return c;}
+function renderCounts(){const c=counts(DATA);
+  $('#counts').innerHTML=['total','done','failed','processing','parked','blank'].map(k=>{
+    const n=k==='total'?c.all:(c[k]||0);const lbl=k==='total'?'Total':LABEL[k];
+    return `<div class="stat ${k}"><div class="n">${n}</div><div class="l">${lbl}</div></div>`;}).join('');}
+function renderPills(){const c=counts(DATA);
+  $('#pills').innerHTML=STATES.map(s=>{const n=s==='all'?c.all:(c[s]||0);
+    return `<span class="pill ${filter===s?'on':''}" data-s="${s}">${LABEL[s]} <span style="opacity:.6">${n}</span></span>`;}).join('');
+  $('#pills').querySelectorAll('.pill').forEach(p=>p.onclick=()=>{filter=p.dataset.s;renderPills();renderRows();});}
+function renderRows(){
+  const rows=DATA.filter(r=>{
+    if(filter!=='all'&&r.state!==filter)return false;
+    if(q){const h=(r.enterprise+' '+r.url+' '+r.provider).toLowerCase();if(!h.includes(q))return false;}
+    return true;});
+  $('#empty').style.display=rows.length?'none':'block';
+  $('#tbody').innerHTML=rows.map(r=>{
+    const link=driveLink(r.detail);
+    const d=link?`<a href="${link}" target="_blank">open csv ↗</a>`:esc(r.detail);
+    const u=r.url?`<a href="${r.url.match(/^https?:\/\//)?r.url:'https://'+r.url}" target="_blank">${esc(r.url)}</a>`:'—';
+    return `<tr><td class="rownum">${r.row}</td><td class="ent">${esc(r.enterprise)||'—'}</td>
+      <td class="prov">${esc(r.provider)||'—'}</td><td class="url">${u}</td>
+      <td><span class="badge ${r.state}">${LABEL[r.state]}</span></td>
+      <td class="att">${r.attempts||0}</td><td class="time">${esc(r.doneTime)||'—'}</td>
+      <td class="detail" title="${esc(r.detail)}">${d}</td></tr>`;}).join('');
+}
+
+async function loadData(){
+  const range=encodeURIComponent(`${TAB}!A1:S`);
+  const url=`https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}`;
+  const res=await fetch(url,{headers:{Authorization:'Bearer '+token}});
+  if(res.status===401){ token=null; return requestToken(); }
+  if(res.status===403){ showGate('This Google account does not have access to the sheet.'); return; }
+  if(!res.ok){ showGate('Could not read sheet ('+res.status+').'); return; }
+  const j=await res.json();
+  DATA=toRows(j.values||[]);
+  $('#gate').style.display='none'; $('#app').style.display='block';
+  $('#tab').textContent='tab: '+TAB;
+  renderCounts(); renderPills(); renderRows();
+}
+function showGate(msg){
+  $('#app').style.display='none'; $('#gate').style.display='block';
+  if(msg){ $('#gateMsg').textContent=msg; $('#gateMsg').style.display='block'; }
+}
+function requestToken(){ tokenClient.requestAccessToken({prompt: token?'':'consent'}); }
+
+window.onload=()=>{
+  if(CLIENT_ID.startsWith('PUT_')){ showGate('Set CLIENT_ID in index.html first.'); return; }
+  tokenClient=google.accounts.oauth2.initTokenClient({
+    client_id:CLIENT_ID,
+    scope:'https://www.googleapis.com/auth/spreadsheets.readonly',
+    callback:(resp)=>{ if(resp.error){showGate('Sign-in failed.');return;} token=resp.access_token; loadData(); }
+  });
+  $('#signin').onclick=()=>requestToken();
+  $('#reload').onclick=()=>loadData();
+  $('#signout').onclick=()=>{ token=null; DATA=[]; showGate(''); $('#gateMsg').style.display='none'; };
+  $('#search').oninput=(e)=>{ q=e.target.value.toLowerCase().trim(); renderRows(); };
+};
+</script>
+</body>
+</html>
